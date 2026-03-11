@@ -1,0 +1,21 @@
+{
+  "alwayson_scripts": {
+    "ControlNet": {
+      "args": [
+        {
+          "enabled": true,
+          "module": "canny",
+          "model": "control_v11p_sd15_canny [d14c016b]",
+          "weight": 0.75,
+          "resize_mode": "Just Resize",
+          "processor_res": 512,
+          "threshold_a": 100,
+          "threshold_b": 200,
+          "guidance_start": 0.0,
+          "guidance_end": 1.0,
+          "control_mode": "Balanced"
+        }
+      ]
+    }
+  }
+}
