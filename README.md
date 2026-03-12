@@ -65,7 +65,7 @@ http://127.0.0.1:7860
 
 ## 预设方向
 
-目前内置了 4 个方向：
+目前内置了 5 个方向：
 
 - `cinematic-3d-redraw`
   - 现代电影化 3D 动画重绘
@@ -82,6 +82,10 @@ http://127.0.0.1:7860
 - `live-action-stylized-cg`
   - 更靠近真人电影镜头语言的 3D 动画化表达
   - 更强调布光、景深、现实镜头质感
+
+- `toonyou-feature-remake`
+  - 专门给 ToonYou checkpoint 配的重制预设
+  - 更偏角色讨喜、形体圆润、商业动画/大头娃娃感
 
 ## 怎么启动
 
@@ -117,6 +121,13 @@ webui-user.bat --api
 6. 根据素材调 `Denoise strength`
 7. 如果需要 ControlNet，把 JSON 填到 `Extra payload`
 8. 点 `Start Redraw`
+
+如果你选的是 `toonyou-feature-remake`，GUI 会自动帮你带上更适合 ToonYou 的：
+
+- Forge 后端
+- `toonyou_beta6.safetensors` checkpoint
+- 更偏 ToonYou 的 prompt / negative prompt
+- 更保守稳定的 denoise / steps
 
 ## 关于“真的重画”这件事
 

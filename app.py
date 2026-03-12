@@ -20,6 +20,23 @@ SEED_MODES = ["increment", "fixed", "random"]
 BACKEND_TYPES = ["forge_api", "local_sd_turbo_onnx"]
 ONNX_PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 DEFAULT_LOCAL_MODEL_PATH = str(Path.home() / "AppData" / "Local" / "SDV2V" / "models" / "sd_turbo")
+DEFAULT_TOONYOU_CHECKPOINT = "toonyou_beta6.safetensors"
+PRESET_UI_DEFAULTS = {
+    "toonyou-feature-remake": {
+        "backend_type": "forge_api",
+        "checkpoint": DEFAULT_TOONYOU_CHECKPOINT,
+        "scale": "1.0",
+        "frame_stride": "1",
+        "seed_mode": "increment",
+        "prompt_suffix": (
+            "cute but premium remake, polished anime feature look, soft key light, appealing facial design, "
+            "rounded forms, expressive eyes, toy-like charm, clean edges"
+        ),
+        "negative_prompt": (
+            "photorealism, gritty realism, horror, ugly face, extra limbs, bad hands, lowres, muddy shading, text, watermark"
+        ),
+    }
+}
 
 
 class RedrawApp:
@@ -210,10 +227,32 @@ class RedrawApp:
         if delta:
             self.canvas.yview_scroll(delta, "units")
 
+    def _set_text_widget(self, widget: tk.Text, value: str) -> None:
+        widget.delete("1.0", "end")
+        if value:
+            widget.insert("1.0", value)
+
     def _load_preset_defaults(self, preset_name: str) -> None:
         preset = PRESETS[preset_name]
         self.denoise_var.set(f"{preset.denoise_strength:.2f}")
         self.steps_var.set(str(preset.steps))
+
+        ui_defaults = PRESET_UI_DEFAULTS.get(preset_name)
+        if not ui_defaults:
+            return
+
+        if ui_defaults.get("backend_type"):
+            self.backend_type_var.set(ui_defaults["backend_type"])
+        if ui_defaults.get("checkpoint"):
+            self.checkpoint_var.set(ui_defaults["checkpoint"])
+        if ui_defaults.get("scale"):
+            self.scale_var.set(ui_defaults["scale"])
+        if ui_defaults.get("frame_stride"):
+            self.frame_stride_var.set(ui_defaults["frame_stride"])
+        if ui_defaults.get("seed_mode"):
+            self.seed_mode_var.set(ui_defaults["seed_mode"])
+        self._set_text_widget(self.prompt_suffix_text, ui_defaults.get("prompt_suffix", ""))
+        self._set_text_widget(self.negative_prompt_text, ui_defaults.get("negative_prompt", ""))
 
     def choose_input(self) -> None:
         path = filedialog.askopenfilename(

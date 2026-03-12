@@ -132,6 +132,28 @@ PRESETS: Dict[str, RedrawPreset] = {
         pre_saturation=1.02,
         sharpen_amount=0.50,
     ),
+    "toonyou-feature-remake": RedrawPreset(
+        label="ToonYou Feature Remake",
+        positive_prompt=(
+            "reimagined as a premium stylized animated feature using the ToonYou aesthetic, appealing character design, "
+            "soft cinematic lighting, polished anime-cg hybrid rendering, expressive faces, clean silhouette, toy-like charm, "
+            "high-end remake energy"
+        ),
+        negative_prompt=(
+            "photoreal skin, gritty realism, horror, uncanny face, muddy shading, broken anatomy, extra fingers, deformed hands, "
+            "text, subtitle, watermark, logo, oversharpen, noisy background"
+        ),
+        denoise_strength=0.52,
+        steps=24,
+        cfg_scale=6.5,
+        sampler_name="Euler a",
+        temporal_strength=0.18,
+        pre_denoise_h=3.0,
+        pre_contrast_alpha=1.04,
+        pre_brightness_beta=1.5,
+        pre_saturation=1.08,
+        sharpen_amount=0.50,
+    ),
 }
 
 
