@@ -13,3 +13,4 @@ __pycache__/
 !example_*.json
 *.json
 !example_extra_payload_controlnet.json
+sd_turbo_smoketest.png
