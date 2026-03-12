@@ -184,6 +184,17 @@ def _decode_base64_image_to_bgr(payload: str) -> np.ndarray:
     return image
 
 
+def _bgr_to_pil(frame_bgr: np.ndarray):
+    from PIL import Image
+
+    return Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+
+
+def _pil_to_bgr(image) -> np.ndarray:
+    arr = np.array(image.convert("RGB"))
+    return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+
+
 def _deep_merge(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
@@ -211,6 +222,7 @@ class A1111Img2ImgBackend:
         response.raise_for_status()
         data = response.json()
         return {
+            "backend_type": "forge_api",
             "base_url": self.base_url,
             "sd_model_checkpoint": data.get("sd_model_checkpoint"),
             "sd_vae": data.get("sd_vae"),
@@ -260,11 +272,104 @@ class A1111Img2ImgBackend:
         return _decode_base64_image_to_bgr(images[0])
 
 
+class LocalOnnxSdTurboBackend:
+    def __init__(
+        self,
+        model_dir: Union[str, Path],
+        provider: str = "CUDAExecutionProvider",
+    ) -> None:
+        self.model_dir = Path(model_dir)
+        self.provider = provider
+        self._pipe = None
+
+    def _ensure_pipeline(self):
+        if self._pipe is not None:
+            return self._pipe
+
+        if not self.model_dir.exists():
+            raise FileNotFoundError(self.model_dir)
+
+        try:
+            import onnxruntime as ort
+            from diffusers import EulerDiscreteScheduler, OnnxStableDiffusionImg2ImgPipeline
+        except Exception as exc:
+            raise RuntimeError(
+                "Local sd_turbo backend requires diffusers + transformers + onnxruntime-gpu + pillow. "
+                f"Import failed: {exc}"
+            ) from exc
+
+        providers = ort.get_available_providers()
+        chosen_provider = self.provider
+        if chosen_provider not in providers:
+            if "CUDAExecutionProvider" in providers:
+                chosen_provider = "CUDAExecutionProvider"
+            elif "CPUExecutionProvider" in providers:
+                chosen_provider = "CPUExecutionProvider"
+            else:
+                raise RuntimeError(f"No usable ONNX Runtime provider found. Available: {providers}")
+
+        pipe = OnnxStableDiffusionImg2ImgPipeline.from_pretrained(
+            self.model_dir,
+            provider=chosen_provider,
+            safety_checker=None,
+            requires_safety_checker=False,
+        )
+        pipe.scheduler = EulerDiscreteScheduler.from_pretrained(self.model_dir, subfolder="scheduler")
+        pipe.safety_checker = None
+        self.provider = chosen_provider
+        self._pipe = pipe
+        return pipe
+
+    def ping(self) -> dict:
+        model_index_path = self.model_dir / "model_index.json"
+        payload = {
+            "backend_type": "local_sd_turbo_onnx",
+            "model_dir": str(self.model_dir),
+            "provider": self.provider,
+            "model_index_exists": model_index_path.exists(),
+        }
+        if model_index_path.exists():
+            try:
+                payload["model_index"] = json.loads(model_index_path.read_text(encoding="utf-8"))
+            except Exception:
+                payload["model_index"] = None
+        return payload
+
+    def redraw(
+        self,
+        frame_bgr: np.ndarray,
+        *,
+        prompt: str,
+        negative_prompt: str,
+        denoise_strength: float,
+        steps: int,
+        cfg_scale: float,
+        sampler_name: str,
+        seed: int = -1,
+    ) -> np.ndarray:
+        pipe = self._ensure_pipeline()
+        image = _bgr_to_pil(frame_bgr)
+        generator = np.random.RandomState(seed) if seed >= 0 else None
+        result = pipe(
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            image=image,
+            strength=float(denoise_strength),
+            num_inference_steps=int(steps),
+            guidance_scale=float(cfg_scale),
+            generator=generator,
+        )
+        return _pil_to_bgr(result.images[0])
+
+
 class VideoRedrawConverter:
     def __init__(
         self,
         *,
-        backend_url: str,
+        backend_type: str = "forge_api",
+        backend_url: str = "http://127.0.0.1:7860",
+        local_model_path: Optional[Union[str, Path]] = None,
+        onnx_provider: str = "CUDAExecutionProvider",
         preset: str = "cinematic-3d-redraw",
         output_scale: float = 1.0,
         checkpoint: Optional[str] = None,
@@ -281,6 +386,8 @@ class VideoRedrawConverter:
     ) -> None:
         if preset not in PRESETS:
             raise ValueError(f"Unknown preset: {preset}")
+        if backend_type not in {"forge_api", "local_sd_turbo_onnx"}:
+            raise ValueError("backend_type must be one of: forge_api, local_sd_turbo_onnx")
         if output_scale not in {1.0, 1.5, 2.0}:
             raise ValueError(f"Unsupported output_scale: {output_scale}")
         if frame_stride < 1:
@@ -288,6 +395,10 @@ class VideoRedrawConverter:
         if seed_mode not in {"increment", "fixed", "random"}:
             raise ValueError("seed_mode must be one of: increment, fixed, random")
 
+        self.backend_type = backend_type
+        self.backend_url = backend_url.strip()
+        self.local_model_path = Path(local_model_path) if local_model_path else None
+        self.onnx_provider = onnx_provider
         self.preset_name = preset
         self.preset = PRESETS[preset]
         self.output_scale = output_scale
@@ -304,15 +415,29 @@ class VideoRedrawConverter:
             float(temporal_strength_override) if temporal_strength_override is not None else self.preset.temporal_strength
         )
 
-        self.backend = A1111Img2ImgBackend(
-            base_url=backend_url,
-            checkpoint=checkpoint,
-            extra_payload=extra_payload,
-        )
+        if self.backend_type == "forge_api":
+            self.backend = A1111Img2ImgBackend(
+                base_url=self.backend_url,
+                checkpoint=checkpoint,
+                extra_payload=extra_payload,
+            )
+        else:
+            if not self.local_model_path:
+                raise ValueError("local_model_path is required when backend_type=local_sd_turbo_onnx")
+            self.backend = LocalOnnxSdTurboBackend(
+                model_dir=self.local_model_path,
+                provider=self.onnx_provider,
+            )
 
         self._prev_input_gray: Optional[np.ndarray] = None
         self._prev_output: Optional[np.ndarray] = None
 
+        self.log(f"Backend type: {self.backend_type}")
+        if self.backend_type == "forge_api":
+            self.log(f"Backend URL: {self.backend_url}")
+        else:
+            self.log(f"Local model path: {self.local_model_path}")
+            self.log(f"ONNX provider: {self.onnx_provider}")
         self.log(f"Preset: {self.preset.label}")
         self.log(f"Output scale: {self.output_scale}x")
         self.log(f"Denoise strength: {self.denoise_strength}")
@@ -322,7 +447,8 @@ class VideoRedrawConverter:
 
     def ping_backend(self) -> dict:
         info = self.backend.ping()
-        self.log(f"Connected backend: {info.get('base_url')}")
+        location = info.get("base_url") or info.get("model_dir") or self.backend_type
+        self.log(f"Connected backend: {location}")
         return info
 
     def inspect_video(self, input_path: Union[str, Path]) -> VideoInfo:

@@ -38,14 +38,15 @@ v4 默认走的是：
 
 ## 当前后端
 
-第一版 v4 默认支持：
+第一版 v4 现在支持：
 
 - **AUTOMATIC1111 WebUI API**
 - **Forge API**
+- **本地 ONNX `sd_turbo` 目录**（例如 `AppData/Local/SDV2V/models/sd_turbo`）
 
-只要你的 WebUI 是用 `--api` 启动的，一般就能接。
+也就是说，如果你本机已经有导出的 ONNX `sd_turbo` 管线，不一定非要先走 Forge checkpoint。
 
-默认地址：
+Forge / WebUI 默认地址：
 
 ```text
 http://127.0.0.1:7860
@@ -141,6 +142,30 @@ webui-user.bat --api
 - `run_gui.bat`：检查环境再启动
 - `run_gpu_gui.bat`：直接启动
 - `example_extra_payload_controlnet.json`：ControlNet 示例负载
+
+## 本地 sd_turbo 模式
+
+如果你已经有类似下面这种目录：
+
+```text
+C:\Users\HAOTIAN ZHANG\AppData\Local\SDV2V\models\sd_turbo
+```
+
+并且里面是：
+
+- `model_index.json`
+- `unet/model.onnx`
+- `text_encoder/model.onnx`
+- `vae_decoder/model.onnx`
+- `vae_encoder/model.onnx`
+
+那么你可以在 GUI 里把：
+
+- `Backend type` 设成 `local_sd_turbo_onnx`
+- `Local ONNX model path` 指到这个目录
+- `ONNX provider` 先用 `CUDAExecutionProvider`
+
+这样就会直接使用本地 ONNX `sd_turbo` 做 img2img 重绘测试。
 
 ## 已知限制
 

@@ -17,6 +17,9 @@ APP_TITLE = "Legacy 3D Remaster v4"
 DEFAULT_OUTPUT_SUFFIX = "_redraw_v4.mp4"
 SCALE_CHOICES = ["1.0", "1.5", "2.0"]
 SEED_MODES = ["increment", "fixed", "random"]
+BACKEND_TYPES = ["forge_api", "local_sd_turbo_onnx"]
+ONNX_PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+DEFAULT_LOCAL_MODEL_PATH = str(Path.home() / "AppData" / "Local" / "SDV2V" / "models" / "sd_turbo")
 
 
 class RedrawApp:
@@ -30,7 +33,10 @@ class RedrawApp:
 
         self.input_var = tk.StringVar()
         self.output_var = tk.StringVar()
+        self.backend_type_var = tk.StringVar(value="forge_api")
         self.backend_url_var = tk.StringVar(value="http://127.0.0.1:7860")
+        self.local_model_path_var = tk.StringVar(value=DEFAULT_LOCAL_MODEL_PATH)
+        self.onnx_provider_var = tk.StringVar(value="CUDAExecutionProvider")
         self.checkpoint_var = tk.StringVar()
         self.preset_var = tk.StringVar(value="cinematic-3d-redraw")
         self.scale_var = tk.StringVar(value="1.0")
@@ -77,14 +83,28 @@ class RedrawApp:
         ttk.Button(form, text="Save as...", command=self.choose_output).grid(row=row, column=2, sticky="ew", pady=6)
 
         row += 1
+        ttk.Label(form, text="Backend type").grid(row=row, column=0, sticky="w", pady=6)
+        backend_box = ttk.Combobox(form, textvariable=self.backend_type_var, values=BACKEND_TYPES, state="readonly")
+        backend_box.grid(row=row, column=1, sticky="w", padx=8, pady=6)
+
+        row += 1
         ttk.Label(form, text="Backend URL").grid(row=row, column=0, sticky="w", pady=6)
         ttk.Entry(form, textvariable=self.backend_url_var).grid(row=row, column=1, sticky="ew", padx=8, pady=6)
         ttk.Button(form, text="Ping Backend", command=self.ping_backend).grid(row=row, column=2, sticky="ew", pady=6)
 
         row += 1
-        ttk.Label(form, text="Checkpoint (optional)").grid(row=row, column=0, sticky="w", pady=6)
+        ttk.Label(form, text="Local ONNX model path").grid(row=row, column=0, sticky="w", pady=6)
+        ttk.Entry(form, textvariable=self.local_model_path_var).grid(row=row, column=1, sticky="ew", padx=8, pady=6)
+        ttk.Button(form, text="Browse model...", command=self.choose_local_model_dir).grid(row=row, column=2, sticky="ew", pady=6)
+
+        row += 1
+        ttk.Label(form, text="ONNX provider").grid(row=row, column=0, sticky="w", pady=6)
+        ttk.Combobox(form, textvariable=self.onnx_provider_var, values=ONNX_PROVIDERS, state="readonly").grid(row=row, column=1, sticky="w", padx=8, pady=6)
+
+        row += 1
+        ttk.Label(form, text="Checkpoint (Forge only)").grid(row=row, column=0, sticky="w", pady=6)
         ttk.Entry(form, textvariable=self.checkpoint_var).grid(row=row, column=1, sticky="ew", padx=8, pady=6)
-        ttk.Label(form, text="留空就用后端当前模型").grid(row=row, column=2, sticky="w", pady=6)
+        ttk.Label(form, text="本地 sd_turbo 后端不需要这个").grid(row=row, column=2, sticky="w", pady=6)
 
         row += 1
         ttk.Label(form, text="Preset").grid(row=row, column=0, sticky="w", pady=6)
@@ -183,6 +203,12 @@ class RedrawApp:
         if path:
             self.output_var.set(path)
 
+    def choose_local_model_dir(self) -> None:
+        initial = self.local_model_path_var.get().strip() or str(Path.home())
+        path = filedialog.askdirectory(title="Choose local ONNX model directory", initialdir=initial)
+        if path:
+            self.local_model_path_var.set(path)
+
     def _default_output_path(self, input_path: Union[str, Path]) -> Path:
         p = Path(input_path)
         if p.suffix:
@@ -204,7 +230,12 @@ class RedrawApp:
         try:
             converter = self._build_converter()
             info = converter.ping_backend()
-            text = f"连接成功\n模型: {info.get('sd_model_checkpoint')}\nVAE: {info.get('sd_vae')}"
+            lines = ["连接成功"]
+            for key in ["backend_type", "base_url", "model_dir", "provider", "sd_model_checkpoint", "sd_vae"]:
+                value = info.get(key)
+                if value not in (None, "", []):
+                    lines.append(f"{key}: {value}")
+            text = "\n".join(lines)
             self._append_log(text)
             messagebox.showinfo(APP_TITLE, text)
         except Exception as exc:
@@ -214,7 +245,10 @@ class RedrawApp:
     def _build_converter(self) -> VideoRedrawConverter:
         extra_payload = parse_extra_payload(self.extra_payload_text.get("1.0", "end").strip())
         return VideoRedrawConverter(
+            backend_type=self.backend_type_var.get(),
             backend_url=self.backend_url_var.get().strip(),
+            local_model_path=self.local_model_path_var.get().strip() or None,
+            onnx_provider=self.onnx_provider_var.get(),
             preset=self.preset_var.get(),
             output_scale=float(self.scale_var.get()),
             checkpoint=self.checkpoint_var.get().strip() or None,
@@ -250,7 +284,12 @@ class RedrawApp:
         self._append_log(f"Output: {output_path}")
         self._append_log(f"Preset: {self.preset_var.get()}")
         self._append_log(f"Scale : {self.scale_var.get()}x")
-        self._append_log(f"Backend: {self.backend_url_var.get()}")
+        self._append_log(f"Backend type: {self.backend_type_var.get()}")
+        if self.backend_type_var.get() == "forge_api":
+            self._append_log(f"Backend URL: {self.backend_url_var.get()}")
+        else:
+            self._append_log(f"Local model: {self.local_model_path_var.get()}")
+            self._append_log(f"ONNX provider: {self.onnx_provider_var.get()}")
 
         self.worker = threading.Thread(
             target=self._worker_convert,
@@ -316,7 +355,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=APP_TITLE)
     parser.add_argument("--input", help="Input video path")
     parser.add_argument("--output", help="Output video path")
+    parser.add_argument("--backend-type", choices=BACKEND_TYPES, default="forge_api")
     parser.add_argument("--backend-url", default="http://127.0.0.1:7860", help="WebUI / Forge API base URL")
+    parser.add_argument("--local-model-path", default=DEFAULT_LOCAL_MODEL_PATH, help="Local ONNX sd_turbo model directory")
+    parser.add_argument("--onnx-provider", choices=ONNX_PROVIDERS, default="CUDAExecutionProvider")
     parser.add_argument("--checkpoint", help="Optional checkpoint override")
     parser.add_argument("--preset", choices=list(PRESETS.keys()), default="cinematic-3d-redraw")
     parser.add_argument("--scale", type=float, choices=[1.0, 1.5, 2.0], default=1.0)
@@ -345,10 +387,18 @@ def run_cli(args: argparse.Namespace) -> int:
     print(f"Output: {output_path}")
     print(f"Preset: {args.preset}")
     print(f"Scale : {args.scale}x")
-    print(f"Backend: {args.backend_url}")
+    print(f"Backend type: {args.backend_type}")
+    if args.backend_type == "forge_api":
+        print(f"Backend URL: {args.backend_url}")
+    else:
+        print(f"Local model: {args.local_model_path}")
+        print(f"ONNX provider: {args.onnx_provider}")
 
     converter = VideoRedrawConverter(
+        backend_type=args.backend_type,
         backend_url=args.backend_url,
+        local_model_path=args.local_model_path,
+        onnx_provider=args.onnx_provider,
         preset=args.preset,
         output_scale=args.scale,
         checkpoint=args.checkpoint,
