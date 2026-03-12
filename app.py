@@ -21,20 +21,46 @@ BACKEND_TYPES = ["forge_api", "local_sd_turbo_onnx"]
 ONNX_PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 DEFAULT_LOCAL_MODEL_PATH = str(Path.home() / "AppData" / "Local" / "SDV2V" / "models" / "sd_turbo")
 DEFAULT_TOONYOU_CHECKPOINT = "toonyou_beta6.safetensors"
+TOONYOU_CONTROLNET_PAYLOAD = """{
+  \"alwayson_scripts\": {
+    \"ControlNet\": {
+      \"args\": [
+        {
+          \"enabled\": true,
+          \"module\": \"canny\",
+          \"model\": \"control_v11p_sd15_canny [d14c016b]\",
+          \"weight\": 0.72,
+          \"resize_mode\": \"Just Resize\",
+          \"processor_res\": 512,
+          \"threshold_a\": 100,
+          \"threshold_b\": 200,
+          \"guidance_start\": 0.0,
+          \"guidance_end\": 1.0,
+          \"control_mode\": \"Balanced\",
+          \"pixel_perfect\": true
+        }
+      ]
+    }
+  }
+}"""
+
 PRESET_UI_DEFAULTS = {
     "toonyou-feature-remake": {
         "backend_type": "forge_api",
         "checkpoint": DEFAULT_TOONYOU_CHECKPOINT,
         "scale": "1.0",
         "frame_stride": "1",
-        "seed_mode": "increment",
+        "seed_mode": "fixed",
+        "seed": "12345",
         "prompt_suffix": (
             "cute but premium remake, polished anime feature look, soft key light, appealing facial design, "
-            "rounded forms, expressive eyes, toy-like charm, clean edges"
+            "rounded forms, expressive eyes, toy-like charm, clean edges, preserve character identity, stable face design"
         ),
         "negative_prompt": (
-            "photorealism, gritty realism, horror, ugly face, extra limbs, bad hands, lowres, muddy shading, text, watermark"
+            "photorealism, gritty realism, horror, ugly face, extra limbs, bad hands, lowres, muddy shading, text, watermark, "
+            "identity drift, inconsistent face, inconsistent hair"
         ),
+        "extra_payload": TOONYOU_CONTROLNET_PAYLOAD,
     }
 }
 
@@ -251,8 +277,11 @@ class RedrawApp:
             self.frame_stride_var.set(ui_defaults["frame_stride"])
         if ui_defaults.get("seed_mode"):
             self.seed_mode_var.set(ui_defaults["seed_mode"])
+        if ui_defaults.get("seed"):
+            self.seed_var.set(ui_defaults["seed"])
         self._set_text_widget(self.prompt_suffix_text, ui_defaults.get("prompt_suffix", ""))
         self._set_text_widget(self.negative_prompt_text, ui_defaults.get("negative_prompt", ""))
+        self._set_text_widget(self.extra_payload_text, ui_defaults.get("extra_payload", ""))
 
     def choose_input(self) -> None:
         path = filedialog.askopenfilename(

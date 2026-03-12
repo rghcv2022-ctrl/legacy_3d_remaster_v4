@@ -137,17 +137,17 @@ PRESETS: Dict[str, RedrawPreset] = {
         positive_prompt=(
             "reimagined as a premium stylized animated feature using the ToonYou aesthetic, appealing character design, "
             "soft cinematic lighting, polished anime-cg hybrid rendering, expressive faces, clean silhouette, toy-like charm, "
-            "high-end remake energy"
+            "high-end remake energy, preserve character identity, stable facial design, stable costume details"
         ),
         negative_prompt=(
             "photoreal skin, gritty realism, horror, uncanny face, muddy shading, broken anatomy, extra fingers, deformed hands, "
-            "text, subtitle, watermark, logo, oversharpen, noisy background"
+            "text, subtitle, watermark, logo, oversharpen, noisy background, identity drift, inconsistent face, inconsistent hair"
         ),
-        denoise_strength=0.52,
-        steps=24,
+        denoise_strength=0.35,
+        steps=22,
         cfg_scale=6.5,
         sampler_name="Euler a",
-        temporal_strength=0.18,
+        temporal_strength=0.22,
         pre_denoise_h=3.0,
         pre_contrast_alpha=1.04,
         pre_brightness_beta=1.5,

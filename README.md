@@ -86,6 +86,8 @@ http://127.0.0.1:7860
 - `toonyou-feature-remake`
   - 专门给 ToonYou checkpoint 配的重制预设
   - 更偏角色讨喜、形体圆润、商业动画/大头娃娃感
+  - 默认带 Forge + `toonyou_beta6.safetensors` + ControlNet canny
+  - 默认参数：`denoise=0.35`、`steps=22`、`frame_stride=1`、`seed_mode=fixed`、`scale=1.0`
 
 ## 怎么启动
 
