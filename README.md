@@ -167,6 +167,13 @@ C:\Users\HAOTIAN ZHANG\AppData\Local\SDV2V\models\sd_turbo
 
 这样就会直接使用本地 ONNX `sd_turbo` 做 img2img 重绘测试。
 
+我已经在这台机器上做过一次本地冒烟测试，成功生成了输出图：
+
+- `legacy_3d_remaster_v4/sd_turbo_smoketest.png`
+
+不过当前 ONNX GPU 执行还有一个环境问题：缺少 `cudnn64_9.dll`，所以现在会回退到 CPU 执行。
+这说明**功能已经通了**，但如果直接拿它跑整段视频，会偏慢。
+
 ## 已知限制
 
 - 这版的“生成质量上限”很大程度取决于你加载的模型

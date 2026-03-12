@@ -55,8 +55,22 @@ class RedrawApp:
         self._load_preset_defaults(self.preset_var.get())
 
     def _build_ui(self) -> None:
-        main = ttk.Frame(self.root, padding=16)
-        main.pack(fill="both", expand=True)
+        outer = ttk.Frame(self.root)
+        outer.pack(fill="both", expand=True)
+
+        self.canvas = tk.Canvas(outer, highlightthickness=0)
+        self.v_scrollbar = ttk.Scrollbar(outer, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.v_scrollbar.set)
+
+        self.v_scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+
+        main = ttk.Frame(self.canvas, padding=16)
+        self._canvas_window = self.canvas.create_window((0, 0), window=main, anchor="nw")
+
+        main.bind("<Configure>", self._on_main_configure)
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
 
         ttk.Label(main, text=APP_TITLE, font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(
@@ -175,6 +189,26 @@ class RedrawApp:
         self.log_text = tk.Text(log_frame, height=18, wrap="word")
         self.log_text.pack(fill="both", expand=True)
         self.log_text.configure(state="disabled")
+
+    def _on_main_configure(self, _event=None) -> None:
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _on_canvas_configure(self, event) -> None:
+        self.canvas.itemconfigure(self._canvas_window, width=event.width)
+
+    def _on_mousewheel(self, event) -> None:
+        focused = self.root.focus_get()
+        if isinstance(focused, tk.Text):
+            return
+        delta = 0
+        if getattr(event, "delta", 0):
+            delta = int(-event.delta / 120)
+        elif getattr(event, "num", None) == 5:
+            delta = 1
+        elif getattr(event, "num", None) == 4:
+            delta = -1
+        if delta:
+            self.canvas.yview_scroll(delta, "units")
 
     def _load_preset_defaults(self, preset_name: str) -> None:
         preset = PRESETS[preset_name]
