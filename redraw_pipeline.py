@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -204,6 +206,40 @@ def _deep_merge(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     return base
 
 
+def _prepare_nvidia_runtime_paths() -> list[str]:
+    added = []
+    candidate_dirs = []
+
+    for prefix in [Path(sys_prefix) if (sys_prefix := os.environ.get("CONDA_PREFIX")) else None, Path(sys.executable).parent if sys.executable else None]:
+        if prefix is None:
+            continue
+        candidate_dirs.extend([
+            prefix / "Lib" / "site-packages" / "nvidia" / "cudnn" / "bin",
+            prefix / "Lib" / "site-packages" / "nvidia" / "cublas" / "bin",
+            prefix / "Lib" / "site-packages" / "nvidia" / "cuda_runtime" / "bin",
+        ])
+
+    seen = set()
+    for path in candidate_dirs:
+        if not path or not path.exists():
+            continue
+        resolved = str(path.resolve())
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if hasattr(os, "add_dll_directory"):
+            try:
+                os.add_dll_directory(resolved)
+            except Exception:
+                pass
+        current_path = os.environ.get("PATH", "")
+        path_items = current_path.split(os.pathsep) if current_path else []
+        if resolved not in path_items:
+            os.environ["PATH"] = resolved + os.pathsep + current_path if current_path else resolved
+        added.append(resolved)
+    return added
+
+
 class A1111Img2ImgBackend:
     def __init__(
         self,
@@ -288,6 +324,10 @@ class LocalOnnxSdTurboBackend:
 
         if not self.model_dir.exists():
             raise FileNotFoundError(self.model_dir)
+
+        added_runtime_paths = _prepare_nvidia_runtime_paths()
+        if added_runtime_paths:
+            pass
 
         try:
             import onnxruntime as ort
