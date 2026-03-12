@@ -347,7 +347,18 @@ class RedrawApp:
             self.events.put(("done", result))
         except Exception as exc:
             tb = traceback.format_exc()
-            self.events.put(("error", f"{exc}\n\n{tb}"))
+            user_message = str(exc)
+            if self.backend_type_var.get() == "local_sd_turbo_onnx" and ("CUBLAS_STATUS_EXECUTION_FAILED" in tb or "FusedMatMul" in tb):
+                user_message = (
+                    "本地 sd_turbo GPU 推理失败。\n\n"
+                    "我已经把本地后端改成会优先缩到 512 边长，并在 GPU 失败时尝试回退 CPU。\n"
+                    "如果你还看到这个错误，先把：\n"
+                    "- Output scale 保持 1.0\n"
+                    "- Max frames 先设成 5~20\n"
+                    "- ONNX provider 暂时改成 CPUExecutionProvider\n\n"
+                    f"原始错误：{exc}"
+                )
+            self.events.put(("error", f"{user_message}\n\n{tb}"))
 
     def _drain_events(self) -> None:
         while True:

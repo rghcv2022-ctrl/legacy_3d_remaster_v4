@@ -313,9 +313,13 @@ class LocalOnnxSdTurboBackend:
         self,
         model_dir: Union[str, Path],
         provider: str = "CUDAExecutionProvider",
+        resize_max_side: int = 512,
+        log_fn: LogFn = None,
     ) -> None:
         self.model_dir = Path(model_dir)
         self.provider = provider
+        self.resize_max_side = int(resize_max_side)
+        self.log = log_fn or _default_log
         self._pipe = None
 
     def _ensure_pipeline(self):
@@ -366,6 +370,7 @@ class LocalOnnxSdTurboBackend:
             "backend_type": "local_sd_turbo_onnx",
             "model_dir": str(self.model_dir),
             "provider": self.provider,
+            "resize_max_side": self.resize_max_side,
             "model_index_exists": model_index_path.exists(),
         }
         if model_index_path.exists():
@@ -387,19 +392,51 @@ class LocalOnnxSdTurboBackend:
         sampler_name: str,
         seed: int = -1,
     ) -> np.ndarray:
-        pipe = self._ensure_pipeline()
-        image = _bgr_to_pil(frame_bgr)
-        generator = np.random.RandomState(seed) if seed >= 0 else None
-        result = pipe(
-            prompt=prompt,
-            negative_prompt=negative_prompt,
-            image=image,
-            strength=float(denoise_strength),
-            num_inference_steps=int(steps),
-            guidance_scale=float(cfg_scale),
-            generator=generator,
-        )
-        return _pil_to_bgr(result.images[0])
+        orig_h, orig_w = frame_bgr.shape[:2]
+        working = frame_bgr
+        if self.resize_max_side > 0:
+            max_side = max(orig_h, orig_w)
+            if max_side > self.resize_max_side:
+                scale = self.resize_max_side / float(max_side)
+                resized_w = max(64, int(round(orig_w * scale / 8) * 8))
+                resized_h = max(64, int(round(orig_h * scale / 8) * 8))
+                working = cv2.resize(frame_bgr, (resized_w, resized_h), interpolation=cv2.INTER_AREA)
+                self.log(f"Local sd_turbo resize: {orig_w}x{orig_h} -> {resized_w}x{resized_h}")
+
+        def run_once() -> np.ndarray:
+            pipe = self._ensure_pipeline()
+            image = _bgr_to_pil(working)
+            generator = np.random.RandomState(seed) if seed >= 0 else None
+            result = pipe(
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                image=image,
+                strength=float(denoise_strength),
+                num_inference_steps=int(steps),
+                guidance_scale=float(cfg_scale),
+                generator=generator,
+            )
+            return _pil_to_bgr(result.images[0])
+
+        try:
+            output = run_once()
+        except Exception as exc:
+            err = str(exc)
+            if self.provider == "CUDAExecutionProvider" and any(token in err for token in ["CUBLAS_STATUS_EXECUTION_FAILED", "CUDA", "FusedMatMul", "onnxruntime"]):
+                self.log("Local sd_turbo CUDA execution failed; falling back to CPUExecutionProvider for retry")
+                self.provider = "CPUExecutionProvider"
+                self._pipe = None
+                output = run_once()
+            else:
+                raise RuntimeError(
+                    "Local sd_turbo ONNX inference failed. If you are using CUDAExecutionProvider, "
+                    "try CPUExecutionProvider or lower resolution / Max frames first.\n\n"
+                    f"Original error: {exc}"
+                ) from exc
+
+        if output.shape[:2] != (orig_h, orig_w):
+            output = cv2.resize(output, (orig_w, orig_h), interpolation=cv2.INTER_LANCZOS4)
+        return output
 
 
 class VideoRedrawConverter:
@@ -467,6 +504,8 @@ class VideoRedrawConverter:
             self.backend = LocalOnnxSdTurboBackend(
                 model_dir=self.local_model_path,
                 provider=self.onnx_provider,
+                resize_max_side=512,
+                log_fn=self.log,
             )
 
         self._prev_input_gray: Optional[np.ndarray] = None
